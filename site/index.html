@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>旅遊檔案</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="app-shell">
+      <section class="start-view" id="startView">
+        <div class="brand-block">
+          <p class="eyebrow">行旅卷宗</p>
+          <h1>把遠方寫成一冊慢慢翻閱的行旅手記</h1>
+          <p class="intro">為每個目的地開一卷小檔，記下路線、花費、照片與片刻心緒；待旅程收束，再把散落的光影輯成一頁回望。</p>
+        </div>
+
+        <div class="auth-bar panel" id="authPanel">
+          <div class="auth-copy">
+            <p class="eyebrow">雲端卷宗</p>
+            <h2 id="authTitle">登入後可同步你在不同裝置上的旅卷</h2>
+            <p id="authText">用 Google 帳號登入，電腦、手機和平板都會看到同一份資料。</p>
+          </div>
+          <div class="auth-actions">
+            <button class="ghost-button" id="signInButton" type="button">使用 Google 登入</button>
+            <button class="secondary-button hidden" id="signOutButton" type="button">登出</button>
+          </div>
+          <div class="auth-user hidden" id="userBadge"></div>
+        </div>
+
+        <div class="start-grid">
+          <form class="panel" id="newTripForm">
+            <div class="panel-head">
+              <span class="panel-icon">+</span>
+              <div>
+                <h2>新開一卷</h2>
+                <p>寫下想抵達的地名，讓旅程有一個溫柔的開端。</p>
+              </div>
+            </div>
+            <label for="tripName">卷名</label>
+            <div class="input-row">
+              <input id="tripName" name="tripName" type="text" placeholder="例如：羅東" autocomplete="off" required />
+              <button type="submit">開卷</button>
+            </div>
+          </form>
+
+          <section class="panel">
+            <div class="panel-head">
+              <span class="panel-icon">↗</span>
+              <div>
+                <h2>續讀舊卷</h2>
+                <p>回到一段已寫下名字的旅程，繼續安排下一頁。</p>
+              </div>
+            </div>
+            <div class="trip-list" id="tripList"></div>
+          </section>
+        </div>
+      </section>
+
+      <section class="trip-view hidden" id="tripView">
+        <header class="trip-header">
+          <button class="icon-button" id="backButton" aria-label="回到檔案選擇">‹</button>
+          <div>
+            <p class="eyebrow">行旅手記</p>
+            <h1 id="activeTripTitle"></h1>
+          </div>
+          <button class="ghost-button" id="finishTripButton">收束成冊</button>
+        </header>
+
+        <nav class="day-strip" id="dayStrip" aria-label="旅遊天數"></nav>
+
+        <section class="day-board">
+          <div class="day-title-row">
+            <div>
+              <p class="eyebrow" id="dayProgress"></p>
+              <h2 id="activeDayTitle"></h2>
+            </div>
+            <div class="day-actions">
+              <button class="square-action-button" id="deleteDayButton" type="button" title="刪除這一天" aria-label="刪除這一天">−</button>
+              <button class="secondary-button" id="addStopButton">添一筆</button>
+            </div>
+          </div>
+          <form class="add-stop-form hidden" id="addStopForm">
+            <input id="stopName" type="text" placeholder="行程名稱，例如：東清秘境" required />
+            <input id="stopNote" type="text" placeholder="備註，例如：看日出、吃飛魚飯" />
+            <input id="stopTransport" type="text" placeholder="交通，例如：騎車 15 分鐘" />
+            <input id="stopBudget" type="number" min="0" step="1" placeholder="預算，例如：300" />
+            <input id="stopAddress" type="text" placeholder="地址或地標" />
+            <button type="submit">寫入</button>
+          </form>
+          <div class="stop-list" id="stopList"></div>
+        </section>
+      </section>
+
+      <section class="dump-view hidden" id="dumpView" aria-live="polite">
+        <div class="dump-card">
+          <button class="icon-button close-dump" id="closeDumpButton" aria-label="關閉光影集">×</button>
+          <p class="eyebrow">光影拾遺</p>
+          <h2 id="dumpTitle"></h2>
+          <div class="dump-grid" id="dumpGrid"></div>
+          <p class="dump-empty hidden" id="dumpEmpty">這趟旅程還沒有選照片，可以回行程卡補上照片後再產生。</p>
+        </div>
+      </section>
+    </main>
+
+    <template id="stopTemplate">
+      <article class="stop-card">
+        <label class="check-wrap">
+          <input type="checkbox" class="stop-check" />
+          <span></span>
+        </label>
+        <div class="stop-main">
+          <div class="stop-copy">
+            <div class="stop-topline">
+              <div>
+                <h3></h3>
+                <p></p>
+              </div>
+              <div class="stop-card-controls">
+                <button type="button" class="mini-icon-button edit-stop-button" title="編輯行程" aria-label="編輯行程">✎</button>
+                <button type="button" class="mini-icon-button delete-stop-button" title="刪除行程" aria-label="刪除行程">×</button>
+              </div>
+            </div>
+            <div class="stop-meta"></div>
+          </div>
+          <div class="stop-actions">
+            <button type="button" class="tool-button map-button" title="打開 Google Map" aria-label="打開 Google Map">
+              <span class="tool-icon">⌖</span>
+              <span>尋路</span>
+            </button>
+            <button type="button" class="tool-button photo-button" title="選擇照片" aria-label="選擇照片">
+              <span class="tool-icon photo-glyph" aria-hidden="true"></span>
+              <span>拾影</span>
+            </button>
+            <button type="button" class="tool-button review-button" title="評價與心得" aria-label="評價與心得">
+              <span class="tool-icon">☆</span>
+              <span>短評</span>
+            </button>
+          </div>
+          <input type="file" class="photo-input" accept="image/*" multiple />
+          <form class="edit-stop-form hidden">
+            <input name="name" type="text" placeholder="行程名稱" required />
+            <input name="note" type="text" placeholder="備註" />
+            <input name="transport" type="text" placeholder="交通，例如：騎車 15 分鐘" />
+            <input name="budget" type="number" min="0" step="1" placeholder="預算，例如：300" />
+            <input name="address" type="text" placeholder="地址或地標" />
+            <input name="mapUrl" type="url" placeholder="Google Maps 連結，可留空" />
+            <button type="submit">儲存</button>
+          </form>
+          <div class="photo-preview"></div>
+          <div class="review-box hidden">
+            <div class="stars" role="group" aria-label="星等評價"></div>
+            <textarea rows="3" maxlength="120" placeholder="寫一點心得"></textarea>
+          </div>
+        </div>
+      </article>
+    </template>
+
+    <script type="module" src="app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,9 @@
+services:
+  trip-web:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: trip-web
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
