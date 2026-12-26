@@ -1,39 +1,19 @@
-# 行旅手記 Docker 使用方式
+# 行旅手記
 
-## 專案結構
+按旅程與日期整理景點、停留紀錄和照片。[開啟行旅手記](https://trip-web-jet.vercel.app/)
 
-- `docker/docker-compose.yaml`：Docker Compose 設定。
-- `docker/Dockerfile`：Nginx 靜態網站映像。
-- `site/`：網頁檔案。
+[site/](site/) 是靜態網站。頁面和樣式在 `index.html` 與 `styles.css`，旅程操作、本機儲存、Google 登入與 Firestore 同步由 `app.js` 處理。[docker/](docker/) 提供以 Python HTTP 伺服器提供這些靜態檔案的容器。
 
-## 啟動
+## 本機啟動
 
-```bash
-docker compose up -d
-```
-
-啟動後在本機打開：
-
-```text
-http://localhost:8080
-```
-
-## 停止
+從儲存庫根目錄執行：
 
 ```bash
-docker compose down
+docker compose -f docker/docker-compose.yaml up -d --build
 ```
 
-## 讓同一個 Wi-Fi 的其他裝置開啟
-
-先查 Mac 的區網 IP：
+開啟 [localhost:8000](http://localhost:8000)，或在同一個 Wi-Fi 的裝置輸入主機區網 IP 與 `8000` 埠。停止時執行：
 
 ```bash
-ipconfig getifaddr en0
-```
-
-其他手機或平板在同一個 Wi-Fi 下打開：
-
-```text
-http://你的Mac區網IP:8080
+docker compose -f docker/docker-compose.yaml down
 ```
