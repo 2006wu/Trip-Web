@@ -8,7 +8,6 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-auth.js";
 import {
   collection,
-  deleteDoc,
   doc,
   getDocs,
   getFirestore,
@@ -24,7 +23,8 @@ import {
   normalizeTrips,
   tripProgress,
 } from "./itinerary.mjs";
-import { readLocalTrips, writeLocalTrips } from "./trip-storage.mjs";
+import { readLocalTrips } from "./trip-storage.mjs";
+import { createTripSync } from "./trip-sync.mjs";
 
 const firebaseConfig = {
   apiKey: "AIzaSyAI2GxC1MOIuOhiw0ElvJZd_O-U2dU-xKo",
@@ -41,13 +41,26 @@ const auth = getAuth(app);
 const db = getFirestore(app);
 const provider = new GoogleAuthProvider();
 
+const tripSync = createTripSync({
+  storage: localStorage,
+  async list(uid) {
+    const snapshot = await getDocs(collection(db, "users", uid, "trips"));
+    return snapshot.docs.map((entry) => ({ ...entry.data(), id: entry.id }));
+  },
+  write(uid, trip) {
+    return setDoc(doc(db, "users", uid, "trips", trip.id), trip, { merge: true });
+  },
+});
+
 const state = {
   trips: [],
+  scope: null,
   activeTripId: null,
   activeDayIndex: 0,
   drag: null,
   user: null,
   cloudLoaded: false,
+  syncMessage: "",
 };
 
 const els = {
@@ -82,16 +95,23 @@ const els = {
   authText: document.querySelector("#authText"),
   signInButton: document.querySelector("#signInButton"),
   signOutButton: document.querySelector("#signOutButton"),
+  importTripsButton: document.querySelector("#importTripsButton"),
+  syncStatus: document.querySelector("#syncStatus"),
   userBadge: document.querySelector("#userBadge"),
 };
 
-function loadLocalTrips() {
-  state.trips = readLocalTrips(localStorage);
+function openTripScope(uid) {
+  state.scope = tripSync.open(uid);
+  state.trips = state.scope.trips;
   normalizeTrips(state.trips);
+  state.drag = null;
 }
 
-function saveLocalTrips() {
-  writeLocalTrips(localStorage, state.trips);
+function reportSyncError(scope, error) {
+  if (scope !== state.scope) return;
+  console.error("同步旅卷失敗:", error);
+  state.syncMessage = "雲端同步暫時失敗。已儲存的離線變更會在再次同步時重試。";
+  renderAuthState();
 }
 
 function activeTrip() {
@@ -141,6 +161,10 @@ function openTrip(tripId) {
 }
 
 function renderAuthState() {
+  const canImport = state.user && state.cloudLoaded && readLocalTrips(localStorage)
+    .some((guest) => guest?.id && !state.trips.some((trip) => trip.id === guest.id));
+  els.importTripsButton.classList.toggle("hidden", !canImport);
+  els.syncStatus.textContent = state.syncMessage;
   if (state.user) {
     els.authTitle.textContent = "已登入，雲端卷宗會同步到所有裝置";
     els.authText.textContent = "現在的旅卷會保存在 Firebase Firestore，登入同一個 Google 帳號就能看見同一份資料。";
@@ -160,56 +184,17 @@ function renderAuthState() {
   }
 }
 
-async function loadCloudTrips() {
-  if (!state.user) return;
+async function saveTrips(changed = [activeTrip()].filter(Boolean)) {
+  const scope = state.scope;
   try {
-    console.log("☁️ 開始從 Firebase 加載 UID:", state.user.uid);
-    const tripsRef = collection(db, "users", state.user.uid, "trips");
-    const snap = await getDocs(tripsRef);
-    console.log("📦 Firebase 返回", snap.docs.length, "筆資料:");
-    snap.docs.forEach((doc) => {
-      console.log("  - ", doc.id, ":", doc.data());
-    });
-    state.trips = snap.docs.map((entry) => entry.data());
-    normalizeTrips(state.trips);
-    saveLocalTrips();
-    state.cloudLoaded = true;
-    console.log("✅ 雲端資料加載完成，本地 state.trips =", state.trips);
+    normalizeTrips(changed);
+    await tripSync.save(scope, changed);
+    if (scope === state.scope) {
+      state.syncMessage = "";
+      renderAuthState();
+    }
   } catch (error) {
-    console.error("載入雲端旅卷失敗:", error);
-    // 失敗時保持本地資料，不要清空 state.user
-  }
-}
-
-async function saveTrips() {
-  normalizeTrips(state.trips);
-  saveLocalTrips();
-  if (!state.user) {
-    console.log("⚠️ 未登入，只保存到本地");
-    return;
-  }
-
-  try {
-    console.log("📤 同步 Firebase:", state.trips.length, "個旅卷");
-    const tripsRef = collection(db, "users", state.user.uid, "trips");
-    const existing = await getDocs(tripsRef);
-    const seen = new Set(state.trips.map((trip) => trip.id));
-
-    await Promise.all(
-      state.trips.map((trip) =>
-        setDoc(doc(db, "users", state.user.uid, "trips", trip.id), trip, { merge: true }),
-      ),
-    );
-
-    await Promise.all(
-      existing.docs
-        .filter((entry) => !seen.has(entry.id))
-        .map((entry) => deleteDoc(doc(db, "users", state.user.uid, "trips", entry.id))),
-    );
-    console.log("✅ Firebase 同步完成");
-  } catch (error) {
-    console.error("Firebase 同步失敗:", error);
-    // 本地數據已保存，Firebase 同步失敗不影響本地功能
+    reportSyncError(scope, error);
   }
 }
 
@@ -451,13 +436,16 @@ function renderStopCard(stop) {
   node.querySelector(".photo-button").addEventListener("click", () => photoInput.click());
 
   photoInput.addEventListener("change", () => {
+    const scope = state.scope;
+    const trip = activeTrip();
     const files = Array.from(photoInput.files || []).slice(0, 3);
     if (!files.length) return;
 
     Promise.all(files.map(readFileAsDataUrl)).then((photos) => {
+      if (scope !== state.scope) return;
       stop.photos = photos;
-      void saveTrips();
-      renderTrip();
+      void saveTrips([trip]);
+      if (activeTrip() === trip) renderTrip();
     });
   });
 
@@ -583,18 +571,7 @@ if (els.newTripForm) {
     // 立即開啟旅程，同時在背景保存
     openTrip(trip.id);
     
-    // 如果已登入，同步到 Firebase
-    if (state.user) {
-      try {
-        await saveTrips();
-      } catch (error) {
-        console.error("❌ 保存旅卷到 Firebase 時出錯:", error);
-        // 本地旅卷已經被開啟，Firebase 同步失敗不影響
-      }
-    } else {
-      // 未登入時，只保存到本地
-      saveLocalTrips();
-    }
+    await saveTrips([trip]);
   });
 } else {
   console.error("❌ 新旅卷表單找不到！");
@@ -660,53 +637,39 @@ els.signOutButton.addEventListener("click", async () => {
   await signOut(auth);
 });
 
+els.importTripsButton.addEventListener("click", async () => {
+  if (!state.user || !state.cloudLoaded) return;
+  if (!window.confirm("要把這台裝置的本機旅卷複製到目前登入的 Google 帳號嗎？本機旅卷會保留。")) return;
+  const imported = tripSync.importGuest(state.scope);
+  renderTripList();
+  await saveTrips(imported);
+});
+
 onAuthStateChanged(auth, async (user) => {
   state.user = user || null;
   state.cloudLoaded = false;
+  state.syncMessage = user ? "正在讀取雲端旅卷…" : "";
+  openTripScope(user?.uid ?? null);
+  const scope = state.scope;
+  showStart();
   renderAuthState();
-  console.log("📍 登入狀態:", user ? `已登入 (${user.email})` : "未登入");
 
-  if (user) {
-    try {
-      console.log("☁️ 開始加載雲端資料...");
-      await loadCloudTrips();
-      console.log("✅ 雲端資料加載完成，共", state.trips.length, "個旅卷");
-    } catch (error) {
-      console.error("載入雲端資料失敗，改用本地資料:", error);
-      loadLocalTrips();
+  if (!user) return;
+  try {
+    if (await tripSync.refresh(scope)) {
+      normalizeTrips(state.trips);
+      state.cloudLoaded = true;
+      state.syncMessage = "";
+      if (state.activeTripId && activeTrip()) renderTrip();
+      else showStart();
+      renderAuthState();
     }
-    
-    // 檢查本地是否有資料，若有則上傳到雲端
-    console.log("🔍 檢查本地資料... state.trips.length =", state.trips.length);
-    if (!state.trips.length) {
-      const localTrips = readLocalTrips(localStorage);
-      console.log("💾 本地localStorage 中有", localTrips.length, "個旅卷");
-      if (localTrips.length) {
-        state.trips = localTrips;
-        try {
-          console.log("📤 上傳本地資料到雲端...");
-          await saveTrips();
-          console.log("✅ 本地資料已上傳");
-          await loadCloudTrips();
-        } catch (error) {
-          console.error("上傳本地資料失敗:", error);
-        }
-      }
-    }
-  } else {
-    loadLocalTrips();
-  }
-
-  renderTripList();
-  if (state.activeTripId) {
-    renderTrip();
-  } else {
-    showStart();
+    await tripSync.flush(scope);
+  } catch (error) {
+    reportSyncError(scope, error);
   }
 });
 
-// 初始化應用
-
-loadLocalTrips();
+openTripScope(null);
 renderAuthState();
 renderTripList();
