@@ -9,10 +9,11 @@
 | [site/index.html](site/index.html) · [site/styles.css](site/styles.css) | 網頁結構與樣式。 |
 | [site/app.js](site/app.js) | 接上畫面事件、Google 登入與 Firestore 同步。 |
 | [site/itinerary.mjs](site/itinerary.mjs) | 建立旅程和景點、整理既有資料及調整景點順序。 |
+| [site/trip-sync.mjs](site/trip-sync.mjs) | 分隔本機與登入帳號的旅卷，並重試未完成的單筆同步。 |
 | [site/trip-storage.mjs](site/trip-storage.mjs) | 瀏覽器的本機旅程儲存。 |
 | [test/](test/) · [docker/](docker/) | Node.js 離線測試及靜態網站容器。 |
 
-執行 `node --test` 可測試旅程操作和本機儲存。
+登入後如需把本機旅卷複製到目前帳號，請點「匯入本機旅卷」確認；本機原本的資料會保留。執行 `node --test` 可離線測試旅程操作、本機儲存和帳號切換。
 
 ## 本機啟動
 
