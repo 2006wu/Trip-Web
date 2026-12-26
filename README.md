@@ -2,7 +2,17 @@
 
 按旅程與日期整理景點、停留紀錄和照片。[開啟行旅手記](https://trip-web-jet.vercel.app/)
 
-[site/](site/) 是靜態網站。頁面和樣式在 `index.html` 與 `styles.css`，旅程操作、本機儲存、Google 登入與 Firestore 同步由 `app.js` 處理。[docker/](docker/) 提供以 Python HTTP 伺服器提供這些靜態檔案的容器。
+## 專案架構
+
+| 位置 | 內容 |
+| --- | --- |
+| [site/index.html](site/index.html) · [site/styles.css](site/styles.css) | 網頁結構與樣式。 |
+| [site/app.js](site/app.js) | 接上畫面事件、Google 登入與 Firestore 同步。 |
+| [site/itinerary.mjs](site/itinerary.mjs) | 建立旅程和景點、整理既有資料及調整景點順序。 |
+| [site/trip-storage.mjs](site/trip-storage.mjs) | 瀏覽器的本機旅程儲存。 |
+| [test/](test/) · [docker/](docker/) | Node.js 離線測試及靜態網站容器。 |
+
+執行 `node --test` 可測試旅程操作和本機儲存。
 
 ## 本機啟動
 

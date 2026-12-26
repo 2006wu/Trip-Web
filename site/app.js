@@ -15,6 +15,17 @@ import {
   setDoc,
 } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
 
+import {
+  createStop,
+  createTrip,
+  dayIsComplete,
+  ensureDayCount,
+  moveItineraryStop,
+  normalizeTrips,
+  tripProgress,
+} from "./itinerary.mjs";
+import { readLocalTrips, writeLocalTrips } from "./trip-storage.mjs";
+
 const firebaseConfig = {
   apiKey: "AIzaSyAI2GxC1MOIuOhiw0ElvJZd_O-U2dU-xKo",
   authDomain: "journey-trip-b7920.firebaseapp.com",
@@ -29,9 +40,6 @@ const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
 const provider = new GoogleAuthProvider();
-
-const STORAGE_KEY = "trip-web-files-v1";
-const defaultStops = ["抵達後放行李", "第一個想去的景點", "晚餐與散步"];
 
 const state = {
   trips: [],
@@ -77,21 +85,13 @@ const els = {
   userBadge: document.querySelector("#userBadge"),
 };
 
-function createId(prefix) {
-  return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-}
-
 function loadLocalTrips() {
-  try {
-    state.trips = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
-  } catch {
-    state.trips = [];
-  }
-  normalizeTrips();
+  state.trips = readLocalTrips(localStorage);
+  normalizeTrips(state.trips);
 }
 
 function saveLocalTrips() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state.trips));
+  writeLocalTrips(localStorage, state.trips);
 }
 
 function activeTrip() {
@@ -100,67 +100,6 @@ function activeTrip() {
 
 function activeDay() {
   return activeTrip()?.days[state.activeDayIndex];
-}
-
-function createTrip(name) {
-  return {
-    id: createId("trip"),
-    name,
-    createdAt: Date.now(),
-    days: [
-      {
-        id: createId("day"),
-        stops: defaultStops.map((stopName) => createStop(stopName, "")),
-      },
-    ],
-  };
-}
-
-function createStop(name, note, details = {}) {
-  return {
-    id: createId("stop"),
-    name,
-    note,
-    transport: details.transport || "",
-    budget: details.budget || "",
-    address: details.address || "",
-    mapUrl: details.mapUrl || "",
-    done: false,
-    photos: [],
-    rating: 0,
-    review: "",
-  };
-}
-
-function normalizeTrips() {
-  state.trips.forEach((trip) => {
-    trip.createdAt = Number(trip.createdAt) || Date.now();
-    trip.days = Array.isArray(trip.days) ? trip.days : [];
-    trip.days.forEach((day) => {
-      day.stops = (day.stops || []).map((stop) => ({
-        id: stop.id || createId("stop"),
-        name: stop.name || "未命名行程",
-        note: stop.note || "",
-        transport: stop.transport || "",
-        budget: stop.budget || "",
-        address: stop.address || "",
-        mapUrl: stop.mapUrl || "",
-        done: Boolean(stop.done),
-        photos: Array.isArray(stop.photos) ? stop.photos : [],
-        rating: Number(stop.rating) || 0,
-        review: stop.review || "",
-      }));
-    });
-  });
-}
-
-function ensureDayCount(trip, count) {
-  const nextCount = Math.max(1, Math.min(30, Number(count) || 1));
-  while (trip.days.length < nextCount) {
-    trip.days.push({ id: createId("day"), stops: [] });
-  }
-  trip.days = trip.days.slice(0, nextCount);
-  state.activeDayIndex = Math.min(state.activeDayIndex, trip.days.length - 1);
 }
 
 function findStop(dayIndex, stopId) {
@@ -172,20 +111,9 @@ function findStop(dayIndex, stopId) {
 }
 
 function moveStop(sourceDayIndex, stopId, targetDayIndex, targetIndex) {
-  const trip = activeTrip();
-  const sourceDay = trip?.days[sourceDayIndex];
-  const targetDay = trip?.days[targetDayIndex];
-  if (!sourceDay || !targetDay) return false;
-
-  const sourceIndex = sourceDay.stops.findIndex((stop) => stop.id === stopId);
-  if (sourceIndex < 0) return false;
-
-  const [stop] = sourceDay.stops.splice(sourceIndex, 1);
-  let insertIndex = Math.max(0, Math.min(targetIndex, targetDay.stops.length));
-  if (sourceDayIndex === targetDayIndex && sourceIndex < insertIndex) {
-    insertIndex -= 1;
+  if (!moveItineraryStop(activeTrip(), sourceDayIndex, stopId, targetDayIndex, targetIndex)) {
+    return false;
   }
-  targetDay.stops.splice(insertIndex, 0, stop);
   state.activeDayIndex = targetDayIndex;
   return true;
 }
@@ -194,15 +122,6 @@ function clearDropHints() {
   document.querySelectorAll(".drop-before, .drop-after, .drop-target").forEach((element) => {
     element.classList.remove("drop-before", "drop-after", "drop-target");
   });
-}
-
-function dayIsComplete(day) {
-  return day.stops.length > 0 && day.stops.every((stop) => stop.done);
-}
-
-function tripProgress(trip) {
-  const done = trip.days.filter(dayIsComplete).length;
-  return `${done}/${trip.days.length} 日已收`;
 }
 
 function showStart() {
@@ -252,7 +171,7 @@ async function loadCloudTrips() {
       console.log("  - ", doc.id, ":", doc.data());
     });
     state.trips = snap.docs.map((entry) => entry.data());
-    normalizeTrips();
+    normalizeTrips(state.trips);
     saveLocalTrips();
     state.cloudLoaded = true;
     console.log("✅ 雲端資料加載完成，本地 state.trips =", state.trips);
@@ -263,7 +182,7 @@ async function loadCloudTrips() {
 }
 
 async function saveTrips() {
-  normalizeTrips();
+  normalizeTrips(state.trips);
   saveLocalTrips();
   if (!state.user) {
     console.log("⚠️ 未登入，只保存到本地");
@@ -760,7 +679,7 @@ onAuthStateChanged(auth, async (user) => {
     // 檢查本地是否有資料，若有則上傳到雲端
     console.log("🔍 檢查本地資料... state.trips.length =", state.trips.length);
     if (!state.trips.length) {
-      const localTrips = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+      const localTrips = readLocalTrips(localStorage);
       console.log("💾 本地localStorage 中有", localTrips.length, "個旅卷");
       if (localTrips.length) {
         state.trips = localTrips;
